@@ -1,0 +1,28 @@
+name: Daily forecast
+
+on:
+  schedule:
+    - cron: '0 16 * * *' # E-REDES usually publishes new data around 14:30 UTC
+  workflow_dispatch:
+
+concurrency: daily-forecast
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    services:
+      ollama:
+        image: ollama/ollama:0.40.19
+        ports:
+          - 11434:11434
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+      - run: pip install .
+      - run: python -m gridcast.pipeline
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OLLAMA_URL: http://localhost:11434

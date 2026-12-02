@@ -1,0 +1,12 @@
+# Render blueprint: the web service only. The database lives on Neon (Render's free
+# PostgreSQL is deleted after 30 days) and the daily update runs in GitHub Actions.
+services:
+  - type: web
+    name: gridcast
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false # the Neon connection string, asked for when the blueprint is created
