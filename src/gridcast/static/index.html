@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gridcast</title>
+  <meta name="description" content="Day-ahead forecast of Portugal's electricity consumption">
+  <style>
+    :root {
+      --bg: #f6f7f9; --surface: #fff; --text: #1c2430; --muted: #5f6b7a; --border: #dde2e8;
+      --actual: #1c2430; --model: #2557d6; --eredes: #d0702a; --naive: #8a94a3;
+      color-scheme: light dark;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #11151b; --surface: #1a2029; --text: #e6e9ee; --muted: #9aa6b6; --border: #2d3541;
+        --actual: #e6e9ee; --model: #7ea2ff; --eredes: #f2a35a; --naive: #7d8796;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
+    main { max-width: 1040px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    h1 { margin: 0; font-size: 1.75rem; }
+    h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
+    p { margin: .25rem 0 1.25rem; color: var(--muted); }
+    a { color: var(--model); }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+    .tile, .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; }
+    .tile span { display: block; font-size: 1.6rem; font-weight: 700; }
+    .tile small { color: var(--muted); }
+    .card { margin-bottom: 1rem; }
+    .chart { position: relative; height: 360px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: .5rem; border-bottom: 1px solid var(--border); }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .best { font-weight: 700; }
+    .error { color: #c4312b; }
+    footer { color: var(--muted); font-size: .875rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>gridcast</h1>
+  <p>Tomorrow's electricity consumption in Portugal, hour by hour, compared with the official E-REDES forecast.</p>
+
+  <section class="tiles" aria-label="Tomorrow">
+    <div class="tile"><small>Forecast for</small><span id="date">…</span></div>
+    <div class="tile"><small>Total consumption</small><span id="total">…</span></div>
+    <div class="tile"><small>Peak hour</small><span id="peak">…</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Last two weeks and tomorrow (MWh per hour)</h2>
+    <div class="chart"><canvas id="chart" aria-label="Actual and forecast consumption per hour" role="img"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2>Accuracy</h2>
+    <table>
+      <thead><tr><th>Method</th><th class="num">Daily error (MAPE)</th></tr></thead>
+      <tbody id="accuracy"></tbody>
+    </table>
+    <p id="accuracy-note"></p>
+  </section>
+
+  <footer>
+    Data: <a href="https://e-redes.opendatasoft.com">E-REDES Open Data</a> and
+    <a href="https://open-meteo.com">Open-Meteo</a>. API docs: <a href="/docs">/docs</a>.
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js"></script>
+<script>
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const gwh = (mwh) => (mwh / 1000).toLocaleString("en", { maximumFractionDigits: 1 }) + " GWh";
+  const pct = (x) => x == null ? "–" : (100 * x).toFixed(1) + "%";
+  const label = (iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+  async function get(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error((await response.json()).detail ?? response.statusText);
+    return response.json();
+  }
+
+  async function load() {
+    const [forecast, history, accuracy] = await Promise.all([
+      get("/api/forecast"), get("/api/history?days=14"), get("/api/accuracy?days=90"),
+    ]);
+
+    document.getElementById("date").textContent =
+      new Date(forecast.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+    document.getElementById("total").textContent = gwh(forecast.total_mwh);
+    document.getElementById("peak").textContent =
+      new Date(forecast.peak.hour).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+    const line = (label, key, color, dash = []) => ({
+      label, data: history.map((h) => h[key]), borderColor: color, backgroundColor: color,
+      borderDash: dash, borderWidth: key === "actual" ? 2 : 1.5, pointRadius: 0, spanGaps: false,
+    });
+    new Chart(document.getElementById("chart"), {
+      type: "line",
+      data: {
+        labels: history.map((h) => label(h.hour)),
+        datasets: [
+          line("Actual", "actual", css("--actual")),
+          line("gridcast (live)", "model", css("--model")),
+          line("gridcast (backtest)", "backtest", css("--model"), [4, 3]),
+          line("E-REDES official", "eredes", css("--eredes")),
+        ],
+      },
+      options: {
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        scales: { x: { ticks: { maxTicksLimit: 8 } }, y: { title: { display: true, text: "MWh" } } },
+        plugins: { legend: { labels: { color: css("--text") } } },
+      },
+    });
+
+    const methods = [["gridcast", accuracy.gridcast], ["E-REDES official forecast", accuracy.eredes],
+                     ["Naive (same hour last week)", accuracy.naive]];
+    const best = Math.min(...methods.map(([, v]) => v ?? Infinity));
+    document.getElementById("accuracy").innerHTML = methods.map(([name, v]) =>
+      `<tr class="${v === best ? "best" : ""}"><td>${name}</td><td class="num">${pct(v)}</td></tr>`).join("");
+    document.getElementById("accuracy-note").textContent =
+      `Mean absolute percentage error of daily totals over the same ${accuracy.days} days. ` +
+      "gridcast uses its live forecast where one exists and an out-of-sample backtest before that.";
+  }
+
+  load().catch((e) => {
+    document.querySelector("main").insertAdjacentHTML("beforeend", `<p class="error">Could not load data: ${e.message}</p>`);
+  });
+</script>
+</body>
+</html>
