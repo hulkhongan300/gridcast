@@ -23,6 +23,8 @@ class Forecast(BaseModel):
     peak: HourValue
     hours: list[HourValue]
     created_at: datetime
+    summary: str | None
+    summary_model: str | None
 
 
 class HistoryPoint(BaseModel):
@@ -104,8 +106,10 @@ def create_app(engine: Engine) -> FastAPI:
                   and hour >= (select date_trunc('day', max(hour)) from forecasts where source = 'model')
                 order by hour
             """)).all()
-        if not rows:
-            raise HTTPException(404, "No forecast yet: run `python -m gridcast.pipeline` first")
+            if not rows:
+                raise HTTPException(404, "No forecast yet: run `python -m gridcast.pipeline` first")
+            summary = conn.execute(text("select text, model from summaries where day = :day"),
+                                   {"day": rows[0].hour.date()}).one_or_none()
         hours = [HourValue(hour=r.hour, mwh=r.mwh) for r in rows]
         return Forecast(
             date=rows[0].hour.date(),
@@ -113,6 +117,8 @@ def create_app(engine: Engine) -> FastAPI:
             peak=max(hours, key=lambda h: h.mwh),
             hours=hours,
             created_at=rows[0].created_at,
+            summary=summary.text if summary else None,
+            summary_model=summary.model if summary else None,
         )
 
     @app.get("/api/history", response_model=list[HistoryPoint], summary="Actual vs forecasts, hour by hour")

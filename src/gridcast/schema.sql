@@ -17,3 +17,11 @@ create table if not exists forecasts (
     created_at timestamptz      not null default now(),
     primary key (source, hour)
 );
+
+-- Plain-language summary of each day's live forecast, written by a local LLM.
+create table if not exists summaries (
+    day        date        primary key,
+    text       text        not null,
+    model      text        not null,
+    created_at timestamptz not null default now()
+);

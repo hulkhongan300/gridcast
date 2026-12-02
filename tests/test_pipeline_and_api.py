@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from gridcast import db, pipeline
 from gridcast.api import create_app
-from tests.conftest import TODAY, fake_network
+from tests.conftest import OLLAMA_URL, TODAY, fake_network
 
 
 @pytest.fixture
@@ -69,3 +69,22 @@ def test_api_without_data_says_how_to_get_it(engine):
         assert response.status_code == 404
         assert "pipeline" in response.json()["detail"]
         assert api.get("/api/history").json() == []
+
+
+def test_pipeline_stores_a_summary_from_the_local_model(engine):
+    with fake_network() as client:
+        summary = pipeline.update(engine, client, TODAY, OLLAMA_URL)
+    assert summary["summary"] is True
+    with TestClient(create_app(engine)) as api:
+        forecast = api.get("/api/forecast").json()
+    assert forecast["summary"].startswith("Tomorrow is Tuesday 16 June")
+    assert forecast["summary_model"] == "qwen3:0.6b"
+
+
+def test_pipeline_still_forecasts_when_the_model_is_down(engine):
+    with fake_network(ollama_fails=True) as client:
+        summary = pipeline.update(engine, client, TODAY, OLLAMA_URL)
+    assert summary["summary"] is False
+    with TestClient(create_app(engine)) as api:
+        forecast = api.get("/api/forecast").json()
+    assert len(forecast["hours"]) == 24 and forecast["summary"] is None

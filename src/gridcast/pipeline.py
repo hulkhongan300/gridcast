@@ -1,16 +1,17 @@
 """Daily update: fetch new data, retrain, forecast tomorrow and store everything.
 
-Run with ``python -m gridcast.pipeline``.
+Run with ``python -m gridcast.pipeline``. Set ``OLLAMA_URL`` to also write a plain-language summary.
 """
 
 import logging
+import os
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import Engine
 
-from gridcast import db, features, model, sources
+from gridcast import db, explain, features, model, sources
 
 log = logging.getLogger(__name__)
 
@@ -18,7 +19,7 @@ HISTORY_START = date(2023, 1, 1)  # first day of E-REDES' national consumption d
 REFETCH_DAYS = 3  # E-REDES revises its latest values, so fetch a few known days again
 
 
-def update(engine: Engine, client: httpx.Client, today: date) -> dict:
+def update(engine: Engine, client: httpx.Client, today: date, ollama_url: str | None = None) -> dict:
     db.init(engine)
 
     last = db.last_hour(engine, "consumption")
@@ -43,8 +44,14 @@ def update(engine: Engine, client: httpx.Client, today: date) -> dict:
     # Keep the first forecast made for each hour: that is the honest day-ahead one.
     db.save_forecast(engine, "model", forecast, overwrite=False)
 
+    if ollama_url and not db.has_summary(engine, tomorrow):
+        stored = db.load(engine, "forecasts where source = 'model'", "mwh")[str(tomorrow)]  # the first forecast
+        lines = explain.facts(stored, df["mwh"].dropna(), df["temp"].dropna())
+        if text := explain.summarize(client, ollama_url, lines):
+            db.save_summary(engine, tomorrow, text, explain.MODEL)
+
     summary = {"date": tomorrow.isoformat(), "total_mwh": round(float(forecast.sum())),
-               "latest_data": str(db.last_hour(engine, "consumption"))}
+               "latest_data": str(db.last_hour(engine, "consumption")), "summary": db.has_summary(engine, tomorrow)}
     log.info("Forecast stored: %s", summary)
     return summary
 
@@ -53,7 +60,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     today = datetime.now(ZoneInfo("Europe/Lisbon")).date()
     with httpx.Client(follow_redirects=True) as client:
-        update(db.engine_from_env(), client, today)
+        update(db.engine_from_env(), client, today, os.environ.get("OLLAMA_URL"))
 
 
 if __name__ == "__main__":

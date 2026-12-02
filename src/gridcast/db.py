@@ -1,7 +1,8 @@
 """PostgreSQL access with SQLAlchemy Core."""
 
 import os
-from datetime import datetime
+import re
+from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -11,7 +12,10 @@ DEFAULT_URL = "postgresql+psycopg://gridcast:gridcast@localhost:5433/gridcast"
 
 
 def engine_from_env() -> Engine:
-    return create_engine(os.environ.get("DATABASE_URL", DEFAULT_URL))
+    url = os.environ.get("DATABASE_URL", DEFAULT_URL)
+    # Hosting providers hand out plain postgres:// URLs; SQLAlchemy needs to be told to use psycopg 3.
+    url = re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
+    return create_engine(url, pool_pre_ping=True)
 
 
 def init(engine: Engine) -> None:
@@ -33,6 +37,17 @@ def save_forecast(engine: Engine, source: str, mwh: pd.Series, overwrite: bool =
     on_conflict = ("do update set mwh = excluded.mwh, created_at = now()" if overwrite else "do nothing")
     _upsert(engine, f"insert into forecasts (source, hour, mwh) values ('{source}', :hour, :value) "
                     f"on conflict (source, hour) {on_conflict}", mwh)
+
+
+def save_summary(engine: Engine, day: date, summary: str, model: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(text("insert into summaries (day, text, model) values (:day, :text, :model) "
+                          "on conflict (day) do nothing"), {"day": day, "text": summary, "model": model})
+
+
+def has_summary(engine: Engine, day: date) -> bool:
+    with engine.connect() as conn:
+        return conn.execute(text("select exists (select 1 from summaries where day = :day)"), {"day": day}).scalar()
 
 
 def load(engine: Engine, table: str, column: str) -> pd.Series:

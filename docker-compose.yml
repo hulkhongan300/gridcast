@@ -18,11 +18,18 @@ services:
     build: .
     environment:
       DATABASE_URL: postgresql+psycopg://gridcast:gridcast@db:5432/gridcast
+      OLLAMA_URL: http://ollama:11434 # used by the pipeline for the plain-language summary
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
 
+  ollama:
+    image: ollama/ollama:0.40.19
+    volumes:
+      - ollama-models:/root/.ollama
+
 volumes:
   db-data:
+  ollama-models:

@@ -36,6 +36,8 @@
     td.num { text-align: right; font-variant-numeric: tabular-nums; }
     .best { font-weight: 700; }
     .error { color: #c4312b; }
+    .summary { color: var(--text); font-size: 1.05rem; margin: 0 0 .5rem; }
+    small { color: var(--muted); }
     footer { color: var(--muted); font-size: .875rem; }
   </style>
 </head>
@@ -48,6 +50,11 @@
     <div class="tile"><small>Forecast for</small><span id="date">…</span></div>
     <div class="tile"><small>Total consumption</small><span id="total">…</span></div>
     <div class="tile"><small>Peak hour</small><span id="peak">…</span></div>
+  </section>
+
+  <section class="card" id="summary-card" hidden>
+    <p id="summary" class="summary"></p>
+    <small id="summary-source"></small>
   </section>
 
   <section class="card">
@@ -93,6 +100,13 @@
     document.getElementById("total").textContent = gwh(forecast.total_mwh);
     document.getElementById("peak").textContent =
       new Date(forecast.peak.hour).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+    if (forecast.summary) {
+      document.getElementById("summary").textContent = forecast.summary;
+      document.getElementById("summary-source").textContent =
+        `Written by ${forecast.summary_model}, a small language model running locally, from the forecast numbers.`;
+      document.getElementById("summary-card").hidden = false;
+    }
 
     const line = (label, key, color, dash = []) => ({
       label, data: history.map((h) => h[key]), borderColor: color, backgroundColor: color,

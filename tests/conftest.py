@@ -14,6 +14,7 @@ from gridcast import sources
 
 TODAY = date(2026, 6, 15)
 START = datetime(2026, 1, 1)
+OLLAMA_URL = "http://ollama.test"
 LATEST_DATA = datetime.combine(TODAY - timedelta(days=2), datetime.min.time())  # published two days late
 
 
@@ -47,7 +48,7 @@ def open_meteo_json(start: date, end: date) -> str:
     return json.dumps([place, place])
 
 
-def fake_network(latest_data: datetime = LATEST_DATA, today: date = TODAY) -> httpx.Client:
+def fake_network(latest_data: datetime = LATEST_DATA, today: date = TODAY, ollama_fails: bool = False) -> httpx.Client:
     actual = synthetic_consumption(pd.date_range(START, latest_data + timedelta(hours=23), freq="h"))
     official = synthetic_consumption(pd.date_range(START, datetime(2026, 12, 31, 23), freq="h")) * 1.03
 
@@ -62,6 +63,13 @@ def fake_network(latest_data: datetime = LATEST_DATA, today: date = TODAY) -> ht
         if url.startswith(sources.ARCHIVE_URL):
             return httpx.Response(200, text=open_meteo_json(date.fromisoformat(params["start_date"]),
                                                             date.fromisoformat(params["end_date"])))
+        if url.startswith(OLLAMA_URL):
+            if ollama_fails:
+                return httpx.Response(500, json={"error": "model runner crashed"})
+            if request.url.path == "/api/pull":
+                return httpx.Response(200, json={"status": "success"})
+            facts = json.loads(request.content)["prompt"].split("\n- ", 1)[1]
+            return httpx.Response(200, json={"response": " ".join(facts.split("\n- "))})  # a model that only rephrases
         return httpx.Response(404)
 
     return httpx.Client(transport=httpx.MockTransport(handle))
@@ -78,6 +86,6 @@ def engine(postgres):
     """A clean database for each test."""
     engine = create_engine(postgres.get_connection_url())
     with engine.begin() as conn:
-        conn.exec_driver_sql("drop table if exists consumption, temperature, forecasts")
+        conn.exec_driver_sql("drop table if exists consumption, temperature, forecasts, summaries")
     yield engine
     engine.dispose()
