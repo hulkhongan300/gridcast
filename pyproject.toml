@@ -1,0 +1,36 @@
+[project]
+name = "gridcast"
+version = "0.1.0"
+description = "Day-ahead forecast of Portugal's electricity consumption"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.165",
+    "uvicorn>=0.55",
+    "pandas>=3.1",
+    "scikit-learn>=1.9",
+    "holidays>=0.110",
+    "httpx>=0.29",
+    "sqlalchemy>=2.1",
+    "psycopg[binary]>=3.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2",
+    "testcontainers[postgres]>=4.15",
+    "ruff>=0.17",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
