@@ -5,84 +5,474 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>gridcast</title>
   <meta name="description" content="Day-ahead forecast of Portugal's electricity consumption">
+  <script>
+    // set the theme before the first paint so a saved dark theme does not flash light
+    (() => {
+      const root = document.documentElement;
+      let saved = null;
+      try { saved = localStorage.getItem("theme"); } catch {}
+      root.dataset.theme ||= saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #f6f7f9; --surface: #fff; --text: #1c2430; --muted: #5f6b7a; --border: #dde2e8;
-      --actual: #1c2430; --model: #2557d6; --eredes: #d0702a; --naive: #8a94a3;
-      color-scheme: light dark;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color-scheme: light;
+      --bg: #f6f3ec; --text: #1d1b18; --muted: #6b655c; --rule: #d9d2c5; --grid: #e7e1d6; --chip: #ece6da;
+      --series-1: #4a76b4; --series-2: #c9714a; --actual: #1d1b18; --neutral: #d9d1c3;
+      --fill: #cddaec; --fill-strong: #8eacd8; --logo: #dde6f2; --live: #7fae86; --band: rgba(74, 118, 180, .12); --pending: rgba(29, 27, 24, .05);
+      --up-bg: #f0dccf; --up: #9a4a28; --down-bg: #dbe5f2; --down: #35609c;
+      --serif: "Fraunces", Georgia, serif; --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
     @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #11151b; --surface: #1a2029; --text: #e6e9ee; --muted: #9aa6b6; --border: #2d3541;
-        --actual: #e6e9ee; --model: #7ea2ff; --eredes: #f2a35a; --naive: #7d8796;
+      :root:where(:not([data-theme="light"])) {
+        color-scheme: dark;
+        --bg: #1a1815; --text: #ede8df; --muted: #a39c90; --rule: #3a362f; --grid: #2b2823; --chip: #26231f;
+        --series-1: #6b98d6; --series-2: #d4835a; --actual: #ede8df; --neutral: #4d483f;
+        --fill: #2d3b50; --fill-strong: #50709e; --logo: #26303d; --live: #6f9e76; --band: rgba(107, 152, 214, .15); --pending: rgba(237, 232, 223, .05);
+        --up-bg: #3a2a22; --up: #e0a07e; --down-bg: #24303f; --down: #8fb2e3;
       }
     }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #1a1815; --text: #ede8df; --muted: #a39c90; --rule: #3a362f; --grid: #2b2823; --chip: #26231f;
+      --series-1: #6b98d6; --series-2: #d4835a; --actual: #ede8df; --neutral: #4d483f;
+      --fill: #2d3b50; --fill-strong: #50709e; --logo: #26303d; --live: #6f9e76; --band: rgba(107, 152, 214, .15); --pending: rgba(237, 232, 223, .05);
+      --up-bg: #3a2a22; --up: #e0a07e; --down-bg: #24303f; --down: #8fb2e3;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
-    main { max-width: 1040px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
-    h1 { margin: 0; font-size: 1.75rem; }
-    h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
-    p { margin: .25rem 0 1.25rem; color: var(--muted); }
-    a { color: var(--model); }
-    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; margin-bottom: 1rem; }
-    .tile, .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; }
-    .tile span { display: block; font-size: 1.6rem; font-weight: 700; }
-    .tile small { color: var(--muted); }
-    .card { margin-bottom: 1rem; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.6; }
+    .page { background: var(--bg); container: page / inline-size; }
+    main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; }
+    .column { max-width: 680px; }
+    a { color: inherit; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+    a:hover { text-decoration-color: currentColor; }
+    svg.icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+    .masthead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 16px; align-items: center;
+                border-bottom: 2px solid var(--text); padding-bottom: 12px; margin-bottom: 36px; }
+    .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+    .brand strong { font-family: var(--serif); font-size: 1.5rem; font-weight: 600; letter-spacing: -.01em; }
+    .logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--logo); color: var(--series-1); }
+        .status { display: inline-flex; align-items: center; gap: 8px; font-size: .8125rem; color: var(--muted);
+              border: 1px solid var(--rule); border-radius: 999px; padding: 4px 12px; }
+    .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
+    .controls { display: flex; gap: 8px; }
+    .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 999px; padding: 2px; }
+    .seg button, .theme { font: inherit; font-size: .75rem; font-weight: 600; color: var(--muted); background: none; border: 0; cursor: pointer; }
+    .seg button { border-radius: 999px; padding: 3px 10px; letter-spacing: .04em; }
+    .seg button[aria-pressed="true"] { background: var(--chip); color: var(--text); }
+    .theme { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--rule); border-radius: 50%; }
+    .theme .sun, :root[data-theme="dark"] .theme .moon { display: none; }
+    :root[data-theme="dark"] .theme .sun { display: block; }
+    .seg button:hover, .theme:hover { color: var(--text); }
+    button:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+
+    .kicker { font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--series-1); margin: 0 0 12px; }
+    h1 { font-family: var(--serif); font-weight: 600; font-size: 3rem; line-height: 1.08; letter-spacing: -.02em; margin: 0 0 16px; }
+    .standfirst { font-size: 1.25rem; color: var(--muted); margin: 0 0 28px; }
+    .delta { display: inline-block; font-weight: 600; border-radius: 6px; padding: 0 6px; }
+    .delta.up { color: var(--up); background: var(--up-bg); } .delta.down { color: var(--down); background: var(--down-bg); }
+
+    .facts { list-style: none; margin: 0 0 28px; padding: 16px 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
+             border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+    .facts li { display: flex; gap: 12px; align-items: flex-start; }
+    .badge { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--chip); color: var(--series-1); flex: none; }
+    .facts small { display: block; font-size: .8125rem; color: var(--muted); }
+    .facts strong { display: block; font-family: var(--serif); font-size: 1.5rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .facts span { font-size: .8125rem; color: var(--muted); }
+
+    .summary { display: flex; gap: 14px; margin: 0 0 44px; padding: 20px 24px; background: var(--chip); border-radius: 12px; }
+    .summary .icon { color: var(--series-1); margin-top: 6px; }
+    .summary p { font-family: var(--serif); font-size: 1.1875rem; line-height: 1.5; margin: 0 0 8px; }
+    .summary footer { font-size: .8125rem; color: var(--muted); }
+
+    section { border-top: 1px solid var(--rule); padding-top: 24px; margin-bottom: 40px; }
+    h2 { font-family: var(--serif); font-weight: 600; font-size: 1.5rem; letter-spacing: -.01em; margin: 0; }
+    .head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+    .note { color: var(--muted); font-size: .8125rem; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: .8125rem; color: var(--muted); }
+    .legend li { display: inline-flex; align-items: center; gap: 6px; }
+    .legend i { width: 16px; height: 0; border-top: 2px solid; }
+    .legend i.dashed { border-top-style: dashed; }
+    .legend i.band { height: 10px; border: 0; border-radius: 2px; background: var(--band); outline: 1px solid var(--rule); }
+    .legend i.pending { background: var(--pending); }
+    .notice { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; padding: 10px 14px; border-radius: 8px;
+              background: var(--chip); font-size: .875rem; color: var(--text); }
+    .notice .icon { color: var(--series-1); width: 18px; height: 18px; margin-top: 2px; }
     .chart { position: relative; height: 360px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: .5rem; border-bottom: 1px solid var(--border); }
-    td.num { text-align: right; font-variant-numeric: tabular-nums; }
-    .best { font-weight: 700; }
-    .error { color: #c4312b; }
-    .summary { color: var(--text); font-size: 1.05rem; margin: 0 0 .5rem; }
-    small { color: var(--muted); }
-    footer { color: var(--muted); font-size: .875rem; }
+    .chart.small { height: 230px; }
+    .two { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 40px; }
+    .two section { margin-bottom: 0; }
+
+    .two p { margin: 0 0 18px; font-size: .9375rem; }
+    .bars { display: grid; gap: 14px; }
+    .bar-row { display: grid; grid-template-columns: 8.5rem 1fr 3.25rem; gap: 10px; align-items: center; font-size: .875rem; }
+    .bar-row small { display: block; color: var(--muted); font-size: .75rem; }
+    .bar { display: block; height: 10px; border-radius: 0 4px 4px 0; background: var(--neutral); }
+    .bar-row.best { font-weight: 600; }
+    .bar-row.best .bar { background: var(--fill-strong); }
+    .value { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+    .steps h3 { display: flex; align-items: center; gap: 8px; font-size: 1rem; margin: 0 0 6px; }
+    .steps b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--chip); color: var(--series-1); font-size: .75rem; flex: none; }
+    .steps p { margin: 0; color: var(--muted); font-size: .9375rem; }
+    .colophon { border-top: 1px solid var(--rule); padding-top: 16px; margin-top: 40px; display: flex; flex-wrap: wrap; gap: 8px 24px;
+                justify-content: space-between; font-size: .8125rem; color: var(--muted); }
+    .colophon span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+    .error { color: #dc3c3d; }
+
+    @container page (max-width: 760px) {
+      h1 { font-size: 2.125rem; }
+      .standfirst { font-size: 1.0625rem; }
+      .status { order: 1; }
+      .masthead { row-gap: 12px; }
+      .facts, .two, .steps { grid-template-columns: 1fr; }
+      .two { gap: 0; }
+      .two section { margin-bottom: 40px; }
+      .chart { height: 300px; }
+      .summary { padding: 16px; }
+      .summary p { font-size: 1.0625rem; }
+    }
   </style>
 </head>
 <body>
+<div class="page">
 <main>
-  <h1>gridcast</h1>
-  <p>Tomorrow's electricity consumption in Portugal, hour by hour, compared with the official E-REDES forecast.</p>
+  <div class="masthead">
+    <div class="brand">
+      <span class="logo"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 5 13.5h6L10 22l9-12h-6z" fill="currentColor"/></svg></span>
+      <strong>gridcast</strong>
+    </div>
+    <span class="status" id="status" data-i18n="loading">Loading…</span>
+    <div class="controls">
+        <div class="seg" role="group" id="lang" data-i18n-label="language" aria-label="Language">
+          <button type="button" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" data-lang="pt" aria-pressed="false">PT</button>
+        </div>
+        <button type="button" class="theme" id="theme" data-i18n-label="dark" aria-label="Dark theme" aria-pressed="false">
+          <svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+    </div>
+  </div>
 
-  <section class="tiles" aria-label="Tomorrow">
-    <div class="tile"><small>Forecast for</small><span id="date">…</span></div>
-    <div class="tile"><small>Total consumption</small><span id="total">…</span></div>
-    <div class="tile"><small>Peak hour</small><span id="peak">…</span></div>
+  <div class="column">
+    <p class="kicker" id="kicker">&nbsp;</p>
+    <h1 id="headline" data-i18n="loading">Loading…</h1>
+    <p class="standfirst" id="standfirst"></p>
+  </div>
+
+  <ul class="facts">
+    <li>
+      <span class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+      <div><small data-i18n="peak">Peak hour</small><strong id="peak">–</strong><span id="peak-mwh"></span></div>
+    </li>
+    <li>
+      <span class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 14.76V4a2 2 0 0 0-4 0v10.76a4 4 0 1 0 4 0z"/></svg></span>
+      <div><small data-i18n="temp">Average temperature</small><strong id="temp">–</strong><span data-i18n="cities">Lisbon and Porto</span></div>
+    </li>
+    <li>
+      <span class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></span>
+      <div><small data-i18n="error">Daily error</small><strong id="mape">–</strong><span id="mape-note"></span></div>
+    </li>
+  </ul>
+
+  <blockquote class="summary" id="summary-card" hidden>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+    <div>
+      <p id="summary" lang="en"></p>
+      <footer id="summary-source"></footer>
+    </div>
+  </blockquote>
+
+  <section>
+    <div class="head">
+      <h2 data-i18n="history">The last two weeks</h2>
+      <ul class="legend">
+        <li><i style="color: var(--actual)"></i><span data-i18n="actual">Actual</span></li>
+        <li><i style="color: var(--series-1)"></i>gridcast</li>
+        <li><i class="dashed" style="color: var(--series-1)"></i><span data-i18n="backtest">gridcast backtest</span></li>
+        <li><i style="color: var(--series-2)"></i><span data-i18n="eredes">E-REDES official</span></li>
+        <li><i class="band pending"></i><span data-i18n="awaiting">Awaiting data</span></li>
+        <li><i class="band"></i><span data-i18n="tomorrow">Tomorrow</span></li>
+      </ul>
+    </div>
+    <p class="notice" role="note">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+      <span data-i18n="delayNote"></span>
+    </p>
+    <div class="chart"><canvas id="history" role="img" data-i18n-label="historyLabel" aria-label="Hourly consumption"></canvas></div>
   </section>
 
-  <section class="card" id="summary-card" hidden>
-    <p id="summary" class="summary"></p>
-    <small id="summary-source"></small>
+  <div class="two">
+    <section>
+      <div class="head"><h2 data-i18n="profile">Tomorrow, hour by hour</h2><span class="note">MWh</span></div>
+      <div class="chart small"><canvas id="profile" role="img" data-i18n-label="profileLabel" aria-label="Forecast for each hour of tomorrow"></canvas></div>
+    </section>
+    <section>
+      <div class="head"><h2 data-i18n="accuracy">How good is it?</h2><span class="note" id="accuracy-days"></span></div>
+      <p data-i18n="accuracyText"></p>
+      <div class="bars" id="accuracy"></div>
+    </section>
+  </div>
+
+  <section>
+    <h2 style="margin-bottom: 16px" data-i18n="how">How it works</h2>
+    <div class="steps">
+      <div><h3><b>1</b><span data-i18n="step1"></span></h3><p data-i18n="step1Text"></p></div>
+      <div><h3><b>2</b><span data-i18n="step2"></span></h3><p data-i18n="step2Text"></p></div>
+      <div><h3><b>3</b><span data-i18n="step3"></span></h3><p data-i18n="step3Text"></p></div>
+    </div>
   </section>
 
-  <section class="card">
-    <h2>Last two weeks and tomorrow (MWh per hour)</h2>
-    <div class="chart"><canvas id="chart" aria-label="Actual and forecast consumption per hour" role="img"></canvas></div>
-  </section>
-
-  <section class="card">
-    <h2>Accuracy</h2>
-    <table>
-      <thead><tr><th>Method</th><th class="num">Daily error (MAPE)</th></tr></thead>
-      <tbody id="accuracy"></tbody>
-    </table>
-    <p id="accuracy-note"></p>
-  </section>
-
-  <footer>
-    Data: <a href="https://e-redes.opendatasoft.com">E-REDES Open Data</a> and
-    <a href="https://open-meteo.com">Open-Meteo</a>. API docs: <a href="/docs">/docs</a>.
-  </footer>
+  <div class="colophon">
+    <span><span data-i18n="data">Data:</span> <a href="https://e-redes.opendatasoft.com">E-REDES Open Data</a> <span data-i18n="and">and</span> <a href="https://open-meteo.com">Open-Meteo</a></span>
+    <span>
+      <svg class="icon" style="width: 16px; height: 16px" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+      <a href="https://github.com/hulkhongan300/gridcast" data-i18n="source">Source code</a> · <a href="/docs" data-i18n="docs">API docs</a>
+    </span>
+  </div>
 </main>
+</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js"></script>
 <script>
-  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const gwh = (mwh) => (mwh / 1000).toLocaleString("en", { maximumFractionDigits: 1 }) + " GWh";
-  const pct = (x) => x == null ? "–" : (100 * x).toFixed(1) + "%";
-  const label = (iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  // Portuguese weekdays: "segunda-feira" … "sexta-feira" are feminine, "sábado" and "domingo" masculine
+  const on = (w) => (w.endsWith("feira") ? "na " : "no ") + w;
+  const T = {
+    en: {
+      locale: "en-GB", loading: "Loading…", language: "Language", dark: "Dark theme",
+      updated: (u, d) => `Updated ${u}` + (d ? ` · data to ${d}` : ""),
+      kicker: (d) => `Forecast for ${d}`,
+      headline: (g, w) => `Portugal will use ${g} GWh of electricity on ${w}`,
+      change: (chip, up, w) => `That is ${chip} ${up ? "more" : "less"} than last ${w}.`,
+      total: (g) => `${g} in total, hour by hour.`,
+      peak: "Peak hour", peakNote: (g) => `${g} in that hour`,
+      temp: "Average temperature", cities: "Lisbon and Porto",
+      error: "Daily error", errorNote: (p) => `vs ${p} official forecast`, days: (n) => `last ${n} days`,
+      summarySource: (m) => `Written by ${m}, a small language model running locally, from facts computed by the code.`,
+      history: "The last two weeks", actual: "Actual", backtest: "gridcast backtest", eredes: "E-REDES official", tomorrow: "Tomorrow",
+      awaiting: "Awaiting data",
+      delayNote: "E-REDES publishes real consumption about two days late, so the latest days only have forecasts until it arrives. The page updates every afternoon.",
+      historyLabel: "Hourly consumption: actual, gridcast and E-REDES forecasts",
+      profile: "Tomorrow, hour by hour", profileLabel: "Forecast consumption for each hour of tomorrow",
+      accuracy: "How good is it?",
+      accuracyText: "Average error of the daily total, lower is better. Live forecasts where they exist, an out-of-sample backtest before that.",
+      thisModel: "this model", naive: "Naive", naiveNote: "same hour last week", official: "official forecast",
+      how: "How it works",
+      step1: "Open data",
+      step1Text: "E-REDES publishes national consumption every 15 minutes. Open-Meteo adds observed and forecast temperatures for Lisbon and Porto.",
+      step2: "A model trained daily",
+      step2Text: "Gradient boosting with scikit-learn learns from the hour, the weekday, holidays, the weather and recent demand.",
+      step3: "A summary you can read",
+      step3Text: "A small language model runs locally and turns the numbers into two sentences. Any invented number is rejected.",
+      data: "Data:", and: "and", source: "Source code", docs: "API docs", noForecast: "No forecast available",
+    },
+    pt: {
+      locale: "pt-PT", loading: "A carregar…", language: "Língua", dark: "Tema escuro",
+      updated: (u, d) => `Atualizado ${u}` + (d ? ` · dados até ${d}` : ""),
+      kicker: (d) => `Previsão para ${d}`,
+      headline: (g, w) => `Portugal vai consumir ${g} GWh de eletricidade ${on(w)}`,
+      change: (chip, up, w) => `${up ? "Mais" : "Menos"} ${chip} do que ${on(w)} passad${w.endsWith("feira") ? "a" : "o"}.`,
+      total: (g) => `${g} no total, hora a hora.`,
+      peak: "Hora de pico", peakNote: (g) => `${g} nessa hora`,
+      temp: "Temperatura média", cities: "Lisboa e Porto",
+      error: "Erro diário", errorNote: (p) => `contra ${p} da previsão oficial`, days: (n) => `últimos ${n} dias`,
+      summarySource: (m) => `Escrito em inglês por ${m}, um modelo de linguagem pequeno que corre localmente, a partir de factos calculados pelo código.`,
+      history: "As últimas duas semanas", actual: "Real", backtest: "gridcast (backtest)", eredes: "E-REDES oficial", tomorrow: "Amanhã",
+      awaiting: "A aguardar dados",
+      delayNote: "A E-REDES publica o consumo real com cerca de dois dias de atraso, por isso os dias mais recentes só têm previsões até lá. A página atualiza todas as tardes.",
+      historyLabel: "Consumo por hora: real e previsões do gridcast e da E-REDES",
+      profile: "Amanhã, hora a hora", profileLabel: "Consumo previsto para cada hora de amanhã",
+      accuracy: "Qual é a precisão?",
+      accuracyText: "Erro médio do total diário: quanto mais baixo, melhor. Usa as previsões reais quando existem e, antes disso, um backtest fora da amostra.",
+      thisModel: "este modelo", naive: "Ingénuo", naiveNote: "mesma hora da semana passada", official: "previsão oficial",
+      how: "Como funciona",
+      step1: "Dados abertos",
+      step1Text: "A E-REDES publica o consumo nacional a cada 15 minutos. O Open-Meteo junta as temperaturas observadas e previstas em Lisboa e no Porto.",
+      step2: "Um modelo treinado todos os dias",
+      step2Text: "Gradient boosting com scikit-learn, que aprende com a hora, o dia da semana, os feriados, o tempo e o consumo recente.",
+      step3: "Um resumo legível",
+      step3Text: "Um modelo de linguagem pequeno corre localmente e resume os números em duas frases. Qualquer número inventado é rejeitado.",
+      data: "Dados:", and: "e", source: "Código-fonte", docs: "Documentação da API", noForecast: "Ainda não há previsão",
+    },
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const root = document.documentElement;
+  const css = (name) => getComputedStyle(root).getPropertyValue(name).trim();
+  const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+  const time = (iso) => iso.slice(11, 16);
+  const local = (iso) => new Date(iso.length === 10 ? iso + "T00:00:00" : iso);
+  const save = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+  const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+
+  let lang = saved("lang") || (navigator.language?.toLowerCase().startsWith("pt") ? "pt" : "en");
+  let data = null;
+  let failure = null;
+
+  function render() {
+    const t = T[lang], L = t.locale;
+    const num = (x, digits = 1) => x.toLocaleString(L, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    const gwh = (mwh) => num(mwh / 1000) + " GWh";
+    const mwh = (x) => Math.round(x).toLocaleString(L);
+    const pct = (x) => num(100 * x) + "%";
+    const date = (iso, options) => local(iso).toLocaleDateString(L, options);
+    const dayMonth = (d, timeZone) =>
+      `${d.toLocaleDateString(L, { day: "numeric", timeZone })} ${d.toLocaleDateString(L, { month: "short", timeZone }).replace(".", "")}`;
+    const dayTick = (iso) => `${date(iso, { weekday: "short" }).slice(0, 3)} ${local(iso).getDate()}`;
+
+    root.lang = lang;
+    for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t[el.dataset.i18n];
+    for (const el of document.querySelectorAll("[data-i18n-label]")) el.setAttribute("aria-label", t[el.dataset.i18nLabel]);
+    for (const b of document.querySelectorAll("[data-lang]")) b.setAttribute("aria-pressed", b.dataset.lang === lang);
+    $("theme").setAttribute("aria-pressed", root.dataset.theme === "dark");
+
+    if (failure) {
+      $("status").textContent = t.noForecast;
+      $("headline").textContent = t.noForecast;
+      $("standfirst").textContent = failure;
+      $("standfirst").classList.add("error");
+      return;
+    }
+    if (!data) return;
+    const { forecast, history, accuracy } = data;
+    const weekday = date(forecast.date, { weekday: "long" });
+    const tomorrow = history.filter((h) => h.hour.startsWith(forecast.date));
+    const latest = history.findLast((h) => h.actual != null);
+    const created = new Date(forecast.created_at);
+    const updated = `${dayMonth(created, "Europe/Lisbon")}, ${created.toLocaleTimeString(L, { timeZone: "Europe/Lisbon", hour: "2-digit", minute: "2-digit" })}`;
+
+    $("status").textContent = t.updated(updated, latest && dayMonth(local(latest.hour)));
+    $("kicker").textContent = t.kicker(date(forecast.date, { weekday: "long", day: "numeric", month: "long" }));
+    $("headline").textContent = t.headline(Math.round(forecast.total_mwh / 1000), weekday);
+    $("standfirst").textContent = t.total(gwh(forecast.total_mwh));
+    if (tomorrow.length === 24 && tomorrow.every((h) => h.naive != null)) {
+      const change = forecast.total_mwh / sum(tomorrow.map((h) => h.naive)) - 1;
+      const up = change >= 0;
+      $("standfirst").innerHTML = t.change(`<span class="delta ${up ? "up" : "down"}">${up ? "▲" : "▼"} ${pct(Math.abs(change))}</span>`, up, weekday);
+    }
+
+    $("peak").textContent = time(forecast.peak.hour);
+    $("peak-mwh").textContent = t.peakNote(gwh(forecast.peak.mwh));
+    const temps = tomorrow.map((h) => h.temperature).filter((x) => x != null);
+    if (temps.length) $("temp").textContent = num(sum(temps) / temps.length) + " °C";
+    if (accuracy.gridcast != null) {
+      $("mape").textContent = pct(accuracy.gridcast);
+      $("mape-note").textContent = accuracy.eredes != null ? t.errorNote(pct(accuracy.eredes)) : t.days(accuracy.days);
+    }
+    if (forecast.summary) {
+      $("summary").textContent = forecast.summary;
+      $("summary-source").textContent = t.summarySource(forecast.summary_model);
+      $("summary-card").hidden = false;
+    }
+
+    // charts read their colours from CSS, so they are rebuilt on every theme or language change
+    for (const canvas of document.querySelectorAll("canvas")) Chart.getChart(canvas)?.destroy();
+    const tick = { color: css("--muted"), font: { family: css("--sans"), size: 11 } };
+    const tooltip = {
+      backgroundColor: css("--bg"), titleColor: css("--text"), bodyColor: css("--text"), borderColor: css("--rule"), borderWidth: 1,
+      padding: 10, boxPadding: 4, usePointStyle: true, titleFont: { family: css("--sans") }, bodyFont: { family: css("--sans") },
+      callbacks: { label: (c) => ` ${c.dataset.label}: ${mwh(c.parsed.y)} MWh` },
+    };
+    const yAxis = { grid: { color: css("--grid") }, border: { display: false }, ticks: { ...tick, callback: (v) => mwh(v) } };
+
+    const start = history.findIndex((h) => h.hour.startsWith(forecast.date));
+    const last = history.findLastIndex((h) => h.actual != null);
+    const band = {
+      id: "bands",
+      beforeDatasetsDraw({ ctx, chartArea: a, scales: { x } }) {
+        ctx.save();
+        if (last >= 0 && start > last + 1) {  // hours with no real data yet
+          const l = x.getPixelForValue(last), r = x.getPixelForValue(start);
+          ctx.fillStyle = css("--pending"); ctx.fillRect(l, a.top, r - l, a.bottom - a.top);
+          ctx.fillStyle = css("--muted"); ctx.font = `500 11px ${css("--sans")}`; ctx.textAlign = "center";
+          if (ctx.measureText(t.awaiting).width < r - l - 8) ctx.fillText(t.awaiting, (l + r) / 2, a.top + 14);
+        }
+        if (start >= 0) {
+          const l = x.getPixelForValue(start);
+          ctx.fillStyle = css("--band"); ctx.fillRect(l, a.top, a.right - l, a.bottom - a.top);
+        }
+        ctx.restore();
+      },
+    };
+    const line = (label, key, color, extra = {}) => ({
+      label, data: history.map((h) => h[key]), borderColor: color, backgroundColor: color,
+      borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, pointHoverBorderWidth: 2, pointHoverBorderColor: css("--bg"),
+      spanGaps: false, ...extra,
+    });
+    new Chart($("history"), {
+      type: "line",
+      data: {
+        labels: history.map((h) => local(h.hour).toLocaleString(L, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })),
+        datasets: [
+          line(t.actual, "actual", css("--actual")),
+          line("gridcast", "model", css("--series-1")),
+          line(t.backtest, "backtest", css("--series-1"), { borderDash: [4, 3], borderWidth: 1.5 }),
+          line(t.eredes, "eredes", css("--series-2"), { borderWidth: 1.5 }),
+        ],
+      },
+      options: {
+        maintainAspectRatio: false, animation: false,
+        interaction: { mode: "index", intersect: false },
+        scales: {
+          x: { grid: { display: false }, border: { color: css("--rule") }, ticks: { ...tick, maxRotation: 0, autoSkip: false,
+               callback(v) {
+                 // one label per day at midnight, fewer days when the chart is narrow (about 56px per label)
+                 const h = history[v].hour, stride = Math.ceil((history.length / 24) * 56 / this.chart.width);
+                 return h.endsWith("T00:00:00") && Math.floor(v / 24) % stride === 0 ? dayTick(h) : "";
+               } } },
+          y: yAxis,
+        },
+        plugins: { legend: { display: false }, tooltip },
+      },
+      plugins: [band],
+    });
+
+    new Chart($("profile"), {
+      type: "bar",
+      data: {
+        labels: forecast.hours.map((h) => time(h.hour)),
+        datasets: [{
+          label: "gridcast", data: forecast.hours.map((h) => h.mwh),
+          backgroundColor: forecast.hours.map((h) => (h.hour === forecast.peak.hour ? css("--fill-strong") : css("--fill"))),
+          borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: "start", categoryPercentage: .85, barPercentage: .9,
+        }],
+      },
+      options: {
+        maintainAspectRatio: false, animation: false,
+        scales: { x: { grid: { display: false }, border: { color: css("--rule") }, ticks: { ...tick, maxRotation: 0, maxTicksLimit: 8 } }, y: yAxis },
+        plugins: { legend: { display: false }, tooltip },
+      },
+    });
+
+    const methods = [
+      ["gridcast", t.thisModel, accuracy.gridcast],
+      [t.naive, t.naiveNote, accuracy.naive],
+      ["E-REDES", t.official, accuracy.eredes],
+    ].filter(([, , v]) => v != null).sort((a, b) => a[2] - b[2]);
+    const max = Math.max(...methods.map(([, , v]) => v));
+    $("accuracy-days").textContent = t.days(accuracy.days);
+    $("accuracy").innerHTML = methods.map(([name, note, v], i) => `
+      <div class="bar-row ${i === 0 ? "best" : ""}">
+        <span>${name}<small>${note}</small></span>
+        <span><span class="bar" style="width: ${(100 * v / max).toFixed(1)}%"></span></span>
+        <span class="value">${pct(v)}</span>
+      </div>`).join("");
+  }
+
+  for (const b of document.querySelectorAll("[data-lang]")) {
+    b.addEventListener("click", () => { lang = b.dataset.lang; save("lang", lang); render(); });
+  }
+  $("theme").addEventListener("click", () => {
+    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+    save("theme", root.dataset.theme);
+    render();
+  });
 
   async function get(url) {
     const response = await fetch(url);
@@ -90,60 +480,11 @@
     return response.json();
   }
 
-  async function load() {
-    const [forecast, history, accuracy] = await Promise.all([
-      get("/api/forecast"), get("/api/history?days=14"), get("/api/accuracy?days=90"),
-    ]);
-
-    document.getElementById("date").textContent =
-      new Date(forecast.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
-    document.getElementById("total").textContent = gwh(forecast.total_mwh);
-    document.getElementById("peak").textContent =
-      new Date(forecast.peak.hour).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-
-    if (forecast.summary) {
-      document.getElementById("summary").textContent = forecast.summary;
-      document.getElementById("summary-source").textContent =
-        `Written by ${forecast.summary_model}, a small language model running locally, from the forecast numbers.`;
-      document.getElementById("summary-card").hidden = false;
-    }
-
-    const line = (label, key, color, dash = []) => ({
-      label, data: history.map((h) => h[key]), borderColor: color, backgroundColor: color,
-      borderDash: dash, borderWidth: key === "actual" ? 2 : 1.5, pointRadius: 0, spanGaps: false,
-    });
-    new Chart(document.getElementById("chart"), {
-      type: "line",
-      data: {
-        labels: history.map((h) => label(h.hour)),
-        datasets: [
-          line("Actual", "actual", css("--actual")),
-          line("gridcast (live)", "model", css("--model")),
-          line("gridcast (backtest)", "backtest", css("--model"), [4, 3]),
-          line("E-REDES official", "eredes", css("--eredes")),
-        ],
-      },
-      options: {
-        maintainAspectRatio: false,
-        interaction: { mode: "index", intersect: false },
-        scales: { x: { ticks: { maxTicksLimit: 8 } }, y: { title: { display: true, text: "MWh" } } },
-        plugins: { legend: { labels: { color: css("--text") } } },
-      },
-    });
-
-    const methods = [["gridcast", accuracy.gridcast], ["E-REDES official forecast", accuracy.eredes],
-                     ["Naive (same hour last week)", accuracy.naive]];
-    const best = Math.min(...methods.map(([, v]) => v ?? Infinity));
-    document.getElementById("accuracy").innerHTML = methods.map(([name, v]) =>
-      `<tr class="${v === best ? "best" : ""}"><td>${name}</td><td class="num">${pct(v)}</td></tr>`).join("");
-    document.getElementById("accuracy-note").textContent =
-      `Mean absolute percentage error of daily totals over the same ${accuracy.days} days. ` +
-      "gridcast uses its live forecast where one exists and an out-of-sample backtest before that.";
-  }
-
-  load().catch((e) => {
-    document.querySelector("main").insertAdjacentHTML("beforeend", `<p class="error">Could not load data: ${e.message}</p>`);
-  });
+  render();
+  Promise.all([get("/api/forecast"), get("/api/history?days=14"), get("/api/accuracy?days=90")])
+    .then(([forecast, history, accuracy]) => { data = { forecast, history, accuracy }; })
+    .catch((e) => { failure = e.message; })
+    .finally(render);
 </script>
 </body>
 </html>
